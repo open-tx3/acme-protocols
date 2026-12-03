@@ -32,5 +32,6 @@ This tx3 is a reference protocol for consumer tooling and assistants that prepar
 
 ## References
 
+- **Consumption skill:** [`SKILL.md`](SKILL.md) tells an assistant how to prepare `transfer` for a user; it is published as the package's skill layer.
 - **Source shape:** the `trix init` project template ([`tx3-lang/trix`](https://github.com/tx3-lang/trix))
 - **Language:** [Tx3 documentation](https://docs.txpipe.io/tx3)
