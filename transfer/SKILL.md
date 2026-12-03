@@ -48,7 +48,8 @@ submits anything.
      shows that.
    - Use the address as the user gave it, or its bech32 form from the
      inspection when the user gave hex and the inspection reports one. A
-     Byron address has no bech32 form; use it as the user gave it.
+     Byron address has no bech32 form, and its usual base58 form is not
+     accepted as an argument: pass the hex form from the inspection instead.
 4. Check whose credential controls each address, as the inspection reports
    it:
    - `sender` must have a key (verification-key hash) payment credential.
@@ -114,7 +115,8 @@ Consequences to tell the user when they matter:
   receive screen."
 
 You also cannot see how the sender's funds are split into UTxOs. If
-preparation fails because no input can be found or resolved, say: "I
+preparation fails because no input can be found or resolved, or it reports
+insufficient funds, say: "I
 couldn't find a single UTxO at the sender address that covers the amount
 and the fee. This protocol spends only one UTxO, so the total balance may be
 enough while no single UTxO is. You can try a smaller amount, consolidate
@@ -147,10 +149,10 @@ If the change output in the summary holds less than the minimum UTxO value
 (about 1 ADA for plain ADA change, more when the change carries tokens), say
 submission will likely be rejected, and explain why: the resolver chose the
 UTxO closest to the amount, and preparing the same amount again picks it
-again. A smaller amount helps only if it leaves enough change in that same
-UTxO, that is an amount of at most the UTxO's value minus the fee minus the
-minimum. Otherwise the user must first change how their funds are split,
-from their wallet, for example by consolidating that small UTxO with others.
+again. A smaller amount may make the resolver pick a different, smaller
+UTxO, so check the change in the new summary again. The reliable fix is for
+the user to change how their funds are split first, from their wallet, for
+example by consolidating that small UTxO with others.
 
 Say plainly that nothing has been signed or submitted: the user must import
 the unsigned transaction into a wallet that can sign it, review it there,
