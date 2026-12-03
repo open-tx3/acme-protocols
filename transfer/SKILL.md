@@ -41,10 +41,14 @@ submits anything.
      testnet unless they already have.
    - If the address is a stake (reward) address, it cannot be a payment's
      sender or receiver: ask for the payment address instead.
-   - If the address is a legacy Byron address, say this skill does not
-     handle it and ask for a Shelley payment address.
+   - If the address is a legacy Byron address, its network may not be
+     known from the address alone. As `sender`, decline it and ask for a
+     Shelley payment address. As `receiver`, it can be paid: ask the user to
+     confirm it is on the deployment's network unless the inspection already
+     shows that.
    - Use the address as the user gave it, or its bech32 form from the
-     inspection when the user gave hex.
+     inspection when the user gave hex and the inspection reports one. A
+     Byron address has no bech32 form; use it as the user gave it.
 4. Check whose credential controls each address, as the inspection reports
    it:
    - `sender` must have a key (verification-key hash) payment credential.
@@ -85,15 +89,18 @@ submits anything.
 
 The deployment supplies no values: the protocol has no environment block.
 The resolver picks **a single UTxO** at the sender address that holds at
-least `quantity` plus the fee; it does not combine several UTxOs. That one
-UTxO must also leave enough change to meet the minimum UTxO value (about
-1 ADA, more if it holds tokens), so in practice it needs about `quantity`
-+ fee + 1 ADA. Consequences to tell the user when they matter:
+least `quantity` plus the fee; it does not combine several UTxOs. Among the
+UTxOs that cover that, it prefers the one closest to `quantity` plus the fee,
+and it does not check that the change left over meets the minimum UTxO value
+(about 1 ADA, more if it holds tokens). It can therefore pick a UTxO whose
+change is too small even when a larger UTxO at the same address would work.
+Consequences to tell the user when they matter:
 
 - The sender's total balance is not what counts. An address holding 50 ADA
   in ten UTxOs of 5 ADA cannot send 8 ADA with this protocol.
-- Sending the whole balance, or an amount that leaves less than about 1 ADA
-  of change in the UTxO, is not possible with this protocol.
+- Sending the whole balance is not possible with this protocol, and neither
+  is an amount that leaves less than about 1 ADA of change in the UTxO the
+  resolver picks.
 - Native tokens held in the spent UTxO stay in the change output; this
   protocol cannot send tokens.
 
@@ -108,12 +115,11 @@ UTxO must also leave enough change to meet the minimum UTxO value (about
 
 You also cannot see how the sender's funds are split into UTxOs. If
 preparation fails because no input can be found or resolved, say: "I
-couldn't find a single UTxO at the sender address that covers the amount,
-the fee and the minimum change (about 1 ADA). This protocol spends only one
-UTxO, so the total balance may be enough while no single UTxO is. You can
-try a smaller amount, consolidate your funds by sending them to yourself
-from your wallet, or add funds; if you just received ADA, it may not be
-visible yet."
+couldn't find a single UTxO at the sender address that covers the amount
+and the fee. This protocol spends only one UTxO, so the total balance may be
+enough while no single UTxO is. You can try a smaller amount, consolidate
+your funds by sending them to yourself from your wallet, or add funds; if
+you just received ADA, it may not be visible yet."
 
 ## After preparation
 
@@ -133,11 +139,18 @@ receives what, from which input, at what fee. It is not a ledger validation.
 Rules such as the minimum UTxO value of each output are checked only when
 the transaction is submitted, and it does not prove the input is still
 unspent when the user signs, or that the receiver address is the one the
-user intended. If the change output in the summary holds less than about
-1 ADA, say submission will likely be rejected and suggest a smaller amount.
-Tell the user to check in their wallet, before signing, that the wallet is
-on the deployment's network, the receiver address and amount match what
-they asked for, and the fee is acceptable.
+user intended. Tell the user to check in their wallet, before signing,
+that the wallet is on the deployment's network, the receiver address and
+amount match what they asked for, and the fee is acceptable.
+
+If the change output in the summary holds less than the minimum UTxO value
+(about 1 ADA for plain ADA change, more when the change carries tokens), say
+submission will likely be rejected, and explain why: the resolver chose the
+UTxO closest to the amount, and preparing the same amount again picks it
+again. A smaller amount helps only if it leaves enough change in that same
+UTxO, that is an amount of at most the UTxO's value minus the fee minus the
+minimum. Otherwise the user must first change how their funds are split,
+from their wallet, for example by consolidating that small UTxO with others.
 
 Say plainly that nothing has been signed or submitted: the user must import
 the unsigned transaction into a wallet that can sign it, review it there,
