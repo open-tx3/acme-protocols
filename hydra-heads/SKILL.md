@@ -26,8 +26,8 @@ dependencies:
     description: A confirmed snapshot from the head's hydra-node, namely its number, the hash of its UTxO set and the participants' multi-signature over it (for collect_com, the hash of the initial committed UTxO set).
     required_for: [collect_com, increment, decrement, close, contest]
   - id: min-utxo-lovelace
-    description: The lovelace each new output must hold to meet the network's minimum-UTxO rule under its current protocol parameters (for a step that pays its fee from the head, the change output's minimum), from the head's hydra-node, its operators or a transaction builder.
-    required_for: [init, commit, deposit, collect_com, increment, decrement, close, contest, fanout]
+    description: The lovelace each new output must hold to meet the network's minimum-UTxO rule under its current protocol parameters (for abort and a step that pays its fee from the head, the change output's minimum), from the head's hydra-node, its operators or a transaction builder.
+    required_for: [init, commit, abort, deposit, collect_com, increment, decrement, close, contest, fanout]
 ---
 # Hydra Heads
 
@@ -162,24 +162,28 @@ fee.
 **Paying the fee from the head.** In `collect_com`, `increment`, `decrement`,
 `close`, `contest` and `fanout`, every spent input belongs to a validator
 and the participant's UTxO is only collateral, which pays nothing. The fee
-and a change output must therefore come out of the head's own lovelace, so
-the head output (for `fanout`, the payout) cannot keep the head's whole
-value. A head output set to the whole value leaves the transaction
+and a change output must therefore come out of the head's own lovelace. A
+head output set to the head's whole value leaves the transaction
 unbalanced, and the ledger rejects it whatever ADA the user holds. Tell the
-user, before preparing, that a real head validator requires the head's
-value to be kept and rejects this, and that whoever prepares it receives
-part of the head's funds as change. If they still ask:
+user, before preparing, that a real head validator rejects any head value
+going to the fee or to the preparer's change, and that whoever prepares
+this step receives part of the head's funds as change. If they still ask:
 
-- Ask the user for a fee margin in ADA: the lovelace that leaves the head.
-  It must cover the network fee and leave a change output of at least the
-  network's minimum-UTxO lovelace (dependency `min-utxo-lovelace`). Never
-  choose it yourself.
-- Subtract the margin from the head output amount the subsection gives.
-- After preparation, check the summary: the fee must be below the margin
-  and the change output, the margin less the fee, at least the
-  minimum-UTxO lovelace. A fee above the margin, or a change output larger
-  than the funds spent, means the transaction does not balance: say so
-  (see External dependencies) and do not hand it over.
+- Ask the user for a fee margin in ADA: the lovelace that leaves the head
+  for the fee and the change. It must cover the network fee and leave a
+  change output of at least the network's minimum-UTxO lovelace
+  (dependency `min-utxo-lovelace`). Never choose it yourself. `fanout`
+  needs one only in the case its subsection names.
+- The head output amounts the subsections below give already have the
+  margin taken off; do not subtract it again.
+- After preparation, check the summary: the fee must be below the margin,
+  and the change output at least the minimum-UTxO lovelace. The change is
+  the margin less the fee (in `increment`, plus any part of the deposit not
+  pulled in; in `fanout`, the head's lovelace less `fanout_lovelace` less
+  the fee). A fee above the margin, a change output below the minimum-UTxO
+  lovelace, or a change output larger than the funds spent means the
+  transaction does not balance: say so (see External dependencies) and do
+  not hand it over.
 
 ### `init`
 
@@ -401,11 +405,16 @@ transaction cannot pay each owner and stop.
   snapshot number and UTxO hash.
 - `deadline_slot`: a slot at or after the closed datum's deadline (see
   Units). An earlier slot makes the validator reject it.
-- `fanout_lovelace`: the lovelace the final snapshot pays out, less the
-  fee margin (see "Paying the fee from the head"), so the recipient bears
-  the fee; for the head's whole value, the lovelace the head state UTxO
-  holds less the margin. Whatever the head holds beyond it, less the fee,
-  goes to the participant as change.
+- `fanout_lovelace`: the lovelace the final snapshot pays out, in full. The
+  fee and the change come out of the head's lovelace above the payout (the
+  extra lovelace the head carries beyond the snapshot's funds, which no
+  snapshot counts): whatever the head holds beyond `fanout_lovelace`, less
+  the fee, goes to the participant as change. Ask for no margin at first. If
+  that surplus cannot cover the fee plus a minimum-UTxO change output (the
+  check in "Paying the fee from the head" fails), tell the user the head
+  cannot pay the full snapshot and its fee. Only if they still ask, take a
+  fee margin they choose out of the payout, just enough for that shortfall,
+  and tell them the recipient is then paid less than the snapshot agreed.
 - `fanout_recipient`: the owner of the final snapshot's funds, as raw
   address bytes in hex.
 
@@ -440,23 +449,26 @@ transaction cannot pay each owner and stop.
 - `snapshot`: a confirmed snapshot. When it is missing, say: "This step
   needs a snapshot the head's participants have signed: its number, its
   UTxO hash and the signature. Please get them from your hydra-node."
-- `min-utxo-lovelace`: the minimum lovelace of a new script output. When it
-  is missing, say: "I need the minimum amount of ADA each new output must
-  hold on this network. Please get it from your hydra-node or your
-  transaction builder."
+- `min-utxo-lovelace`: the minimum lovelace of a new output, a script
+  output or the change of a step that pays its fee from the head or the
+  µInitial UTxO. When it is missing, say: "I need the minimum amount of
+  ADA each new output must hold on this network. Please get it from your
+  hydra-node or your transaction builder."
 
 If preparation fails because the participant's inputs or collateral
 cannot be found or are short, say: "Your address doesn't hold enough ADA
-for this step's collateral (and, for a commit or a deposit, its amount
-plus the network fee), or its funds aren't visible to the resolver yet."
+for this step's collateral (and, for an init, a commit or a deposit, its
+outputs plus the network fee), or its funds aren't visible to the resolver
+yet."
 
-If a step that pays its fee from the head shows a fee above the margin,
-or is rejected at submission because its value does not balance, say:
-"This transaction doesn't balance. In this model the fee comes out of the
-head's own funds, and the margin left for it was too small; adding ADA to
-your address won't help. A larger margin moves more of the head's funds
-into your change, and a real Hydra validator rejects that anyway; your
-head's hydra-node can build this step instead."
+If a step that pays its fee from the head fails the check in "Paying the
+fee from the head", or is rejected at submission because its value does
+not balance, say: "This transaction doesn't balance. In this model the
+fee comes out of the head's own funds, and what was left of them for it
+was too small; adding ADA to your address won't help. A larger margin
+moves more of the head's funds into your change, and a real Hydra
+validator rejects that anyway; your head's hydra-node can build this step
+instead."
 
 If `init` fails or is rejected at submission, say: "This transaction pays
 out participation tokens it never mints, so the ledger can't accept it.
