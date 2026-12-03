@@ -176,15 +176,17 @@ this step receives part of the head's funds as change. If they still ask:
   needs one only in the case its subsection names.
 - The head output amounts the subsections below give already have the
   margin taken off; do not subtract it again.
-- After preparation, check the summary. In `collect_com`, `increment`,
-  `decrement`, `close` and `contest`, the fee must be below the margin, and
-  the change is the margin less the fee (in `increment`, plus any part of
-  the deposit not pulled in). In `fanout` there is no fee-below-margin
-  test, with or without a shortfall margin: the change is the head's
-  lovelace less `fanout_lovelace` less the fee. In every step, the change
-  output must be at least the minimum-UTxO lovelace and no larger than the
-  funds spent. When any of these fails, the transaction does not balance:
-  say so (see External dependencies) and do not hand it over.
+- After preparation, check the summary. In `collect_com`, `decrement`,
+  `close` and `contest`, the fee must be below the margin, and the change
+  is the margin less the fee. In `increment` the fee must be below the
+  margin plus any part of the deposit not pulled in, and the change is
+  that sum less the fee. In `fanout` there is no fee-below-margin test,
+  with or without a shortfall margin: the change is the head's lovelace
+  less the `fanout_lovelace` passed (the payout, less any shortfall
+  margin) less the fee. In every step, the change output must be at least
+  the minimum-UTxO lovelace and no larger than the funds spent. When any of
+  these fails, the transaction does not balance: say so (see External
+  dependencies) and do not hand it over.
 
 ### `init`
 
@@ -414,8 +416,9 @@ transaction cannot pay each owner and stop.
   that surplus cannot cover the fee plus a minimum-UTxO change output (the
   check in "Paying the fee from the head" fails), tell the user the head
   cannot pay the full snapshot and its fee. Only if they still ask, take a
-  fee margin they choose out of the payout, just enough for that shortfall,
-  and tell them the recipient is then paid less than the snapshot agreed.
+  fee margin they choose out of the payout, just enough for that shortfall:
+  pass the payout less that margin as `fanout_lovelace`, and tell them the
+  recipient is then paid less than the snapshot agreed.
 - `fanout_recipient`: the owner of the final snapshot's funds, as raw
   address bytes in hex.
 
