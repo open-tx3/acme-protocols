@@ -5,7 +5,7 @@ license: Apache-2.0
 revision: 1
 dependencies:
   - id: wallet-address
-    description: The user's own address on the deployment's network, copied from their wallet. It becomes the Participant party, which funds the transaction, provides collateral, signs it and receives the change.
+    description: The user's own address on the deployment's network, copied from their wallet. It becomes the Participant party, which provides collateral, signs the transaction and receives the change, and in init, commit and deposit also funds it.
     required_for: [init, commit, abort, collect_com, deposit, increment, recover, decrement, close, contest, fanout]
   - id: validator-addresses
     description: The addresses of the head's four validators (µHead, µInitial, µCommit, µDeposit) on the deployment's network, each a script address with no stake part whose payment credential is that validator's script hash, from the head's operators or the published script hashes of the Hydra release the head runs.
@@ -18,7 +18,7 @@ dependencies:
     required_for: [init]
   - id: head-utxos
     description: The head's live UTxOs and their decoded datums, read from a chain explorer or the head's hydra-node, namely the state UTxO holding its ST token, the µInitial UTxOs holding participation tokens, and pending µCommit and µDeposit UTxOs.
-    required_for: [commit, abort, collect_com, increment, recover, decrement, close, contest, fanout]
+    required_for: [commit, abort, collect_com, deposit, increment, recover, decrement, close, contest, fanout]
   - id: utxo-cbor
     description: The canonical CBOR encoding of the UTxOs being committed or deposited, and their total lovelace, produced by the head's hydra-node or the user's Hydra tooling.
     required_for: [commit, deposit]
@@ -26,8 +26,8 @@ dependencies:
     description: A confirmed snapshot from the head's hydra-node, namely its number, the hash of its UTxO set and the participants' multi-signature over it (for collect_com, the hash of the initial committed UTxO set).
     required_for: [collect_com, increment, decrement, close, contest]
   - id: min-utxo-lovelace
-    description: The lovelace each new script output must hold to meet the network's minimum-UTxO rule under its current protocol parameters, from the head's hydra-node, its operators or a transaction builder.
-    required_for: [init, commit, deposit]
+    description: The lovelace each new output must hold to meet the network's minimum-UTxO rule under its current protocol parameters (for a step that pays its fee from the head, the change output's minimum), from the head's hydra-node, its operators or a transaction builder.
+    required_for: [init, commit, deposit, collect_com, increment, decrement, close, contest, fanout]
 ---
 # Hydra Heads
 
@@ -81,17 +81,23 @@ signs and posts these transactions itself.
    will most likely be rejected when it is prepared or submitted. `deposit`
    runs none: it only pays to the µDeposit address, so it can be submitted,
    and funds locked there under a datum the validator cannot read may never
-   come back. The same holds for whatever `init` and `commit` lock, should
-   they ever be accepted. Prepare one only if the
-   user, having heard this, still asks for it; for real funds, point them
-   to their head's hydra-node, which builds these steps itself.
+   come back. The same holds for whatever `commit` locks, should it ever be
+   accepted. `init` is never accepted: it pays out participation tokens it
+   does not mint. In `collect_com`, `increment`, `decrement`, `close`,
+   `contest` and `fanout` the user pays nothing in: the fee comes out of
+   the head's own funds, part of which goes to the user as change. Prepare
+   one only if the user, having heard this, still asks for it; for real
+   funds, point them to their head's hydra-node, which builds these steps
+   itself.
 3. Identify the head. The user names it by its identifier (the head ID, a
    policy id) or through its operators. Read its state UTxO and datum
    (dependency `head-utxos`) and check the state fits the step: `commit`,
    `collect_com` and `abort` need a head that is still initializing;
    `deposit`, `increment`, `decrement` and `close` an open head; `contest`
    a closed head before its deadline; `fanout` a closed head after it. If
-   it does not fit, tell the user and stop.
+   it does not fit, tell the user and stop. For `deposit`, the check is
+   that the head is open; if you cannot read its state, ask the user to
+   confirm it with the head's operators before preparing.
 4. Check every address the user gives against the deployment's network,
    which the consumer states. If an address belongs to another network, say
    so and stop; never switch networks to fit the address. The participant's
@@ -129,8 +135,10 @@ signs and posts these transactions itself.
 Common to every transaction:
 
 - `Participant` (party): the user's own address (dependency
-  `wallet-address`). It funds the transaction, provides collateral, signs
-  it and receives the change.
+  `wallet-address`). It provides collateral, signs the transaction and
+  receives the change. Only in `init`, `commit` and `deposit` does it also
+  pay the outputs and the fee; in every other step the fee comes out of
+  the script UTxOs the transaction spends.
 - `HeadScript`, `InitialScript`, `CommitScript`, `DepositScript`
   (parties): the µHead, µInitial, µCommit and µDeposit validator addresses
   (dependency `validator-addresses`). Use only the ones the transaction
@@ -140,8 +148,9 @@ Common to every transaction:
 - `params` (where taken): the head parameters record exactly as the
   current head datum carries it: `contestation_period`, `parties`,
   `participants` and `head_id`. Never edit them.
-- `pt_count` (where taken): the number of PTs on the head state UTxO,
-  which is the number of participants.
+- `pt_count` (where taken): the number of PTs on the head state UTxO
+  being spent, which the new head output carries on (or `fanout` burns).
+  `init` and `collect_com` define it in their subsections.
 - `head_ref` (where taken): the head state UTxO, the one holding the ST
   (dependency `head-utxos`).
 
@@ -150,9 +159,36 @@ of the µHead, µInitial, µCommit and µDeposit validators. Never ask the user
 for them. The resolver selects the participant's UTxOs and computes the
 fee.
 
+**Paying the fee from the head.** In `collect_com`, `increment`, `decrement`,
+`close`, `contest` and `fanout`, every spent input belongs to a validator
+and the participant's UTxO is only collateral, which pays nothing. The fee
+and a change output must therefore come out of the head's own lovelace, so
+the head output (for `fanout`, the payout) cannot keep the head's whole
+value. A head output set to the whole value leaves the transaction
+unbalanced, and the ledger rejects it whatever ADA the user holds. Tell the
+user, before preparing, that a real head validator requires the head's
+value to be kept and rejects this, and that whoever prepares it receives
+part of the head's funds as change. If they still ask:
+
+- Ask the user for a fee margin in ADA: the lovelace that leaves the head.
+  It must cover the network fee and leave a change output of at least the
+  network's minimum-UTxO lovelace (dependency `min-utxo-lovelace`). Never
+  choose it yourself.
+- Subtract the margin from the head output amount the subsection gives.
+- After preparation, check the summary: the fee must be below the margin
+  and the change output, the margin less the fee, at least the
+  minimum-UTxO lovelace. A fee above the margin, or a change output larger
+  than the funds spent, means the transaction does not balance: say so
+  (see External dependencies) and do not hand it over.
+
 ### `init`
 
 Parties: `Participant`, `HeadScript`, `InitialScript`.
+
+This model's `init` cannot balance: the µInitial output carries `pt_count`
+PTs, but the transaction mints only the ST, so the ledger rejects it at
+submission. Tell the user this and stop; prepare it only if they still
+ask, as an example that will not be accepted.
 
 - `seed_ref`: a UTxO at the participant's address that this transaction
   spends; it makes the head ID unique. Ask the user to choose one from
@@ -174,7 +210,7 @@ Parties: `Participant`, `HeadScript`, `InitialScript`.
 
 The head state output carries the ST and an initial datum with the
 parameters and the seed; the µInitial output carries `pt_count` PTs, whose
-token name in this model is the head ID.
+token name in this model is the head ID and which nothing mints.
 
 ### `commit`
 
@@ -212,15 +248,18 @@ be aborted by this transaction and stop.
 - `commit_ref`: the pending µCommit UTxO (dependency `head-utxos`).
 - `initial_ref`: the µInitial UTxO whose PTs are burned (dependency
   `head-utxos`).
-- `refund_lovelace`: the committed lovelace of `commit_ref`, returned to
-  the committer.
+- `refund_lovelace`: the whole lovelace of `commit_ref`, read from the
+  UTxO itself (its datum carries no amount): what the committer brought
+  plus the minimum-UTxO lovelace they added. It returns to the committer.
 - `refund_recipient`: the committer's address, as raw address bytes in
   hex. Ask the user and confirm it belongs to whoever committed.
 - `pt_burn_count`: the number of PTs held by `commit_ref` and
   `initial_ref` together.
 
-Whatever the three inputs hold beyond the refund, the burned tokens and
-the fee goes to the participant as change; tell the user.
+The fee comes out of the lovelace of the head and µInitial UTxOs, and
+whatever they hold beyond it goes to the participant as change; tell the
+user. If they hold less than the fee plus a minimum-UTxO change output,
+the transaction does not balance: say so and stop.
 
 ### `collect_com`
 
@@ -230,14 +269,15 @@ This model collects exactly one µCommit UTxO. If the head has commits in
 more than one UTxO, tell the user it cannot be opened by this transaction
 and stop.
 
-- `head_id`, `head_ref`, `params`, `pt_count`: as above; take `params` from
-  the initial datum.
+- `head_id`, `head_ref`, `params`: as above; take `params` from the
+  initial datum.
 - `commit_ref`: the µCommit UTxO (dependency `head-utxos`).
+- `pt_count`: the PTs `commit_ref` holds, one in this model. The
+  initializing head UTxO holds none, so a larger count does not balance.
 - `initial_utxo_hash`: the hash of the committed UTxO set, from the
   participants' hydra-nodes (dependency `snapshot`).
 - `head_out_lovelace`: the lovelace of the head state UTxO plus that of
-  `commit_ref`, so the committed funds stay in the head. A smaller value
-  pays the difference to the participant as change.
+  `commit_ref`, less the fee margin (see "Paying the fee from the head").
 
 The new head output carries the ST, `pt_count` PTs and an open datum at
 snapshot `0`.
@@ -277,7 +317,8 @@ Parties: `Participant`, `HeadScript`, `DepositScript`.
 - `new_snapshot_number`, `new_utxo_hash`, `signature`: the confirmed
   snapshot that includes the deposit (dependency `snapshot`). Its number
   must be greater than the open datum's.
-- `head_out_lovelace`: the lovelace the head state UTxO holds now.
+- `head_out_lovelace`: the lovelace the head state UTxO holds now, less
+  the fee margin (see "Paying the fee from the head").
 - `pulled_lovelace`: the whole lovelace of `deposit_ref`. A smaller value
   pays the difference to the participant as change.
 
@@ -306,9 +347,9 @@ Parties: `Participant`, `HeadScript`.
   agreed.
 - `release_recipient`: the address receiving it, as raw address bytes in
   hex, as that snapshot agreed.
-- `head_out_lovelace`: the lovelace the head state UTxO holds now, minus
-  `released_lovelace`. A smaller value pays the difference to the
-  participant as change.
+- `head_out_lovelace`: the lovelace the head state UTxO holds now, less
+  `released_lovelace` and the fee margin (see "Paying the fee from the
+  head").
 
 ### `close`
 
@@ -318,7 +359,8 @@ Parties: `Participant`, `HeadScript`.
   open.
 - `snapshot_number`, `utxo_hash`, `signature`: the latest confirmed
   snapshot (dependency `snapshot`).
-- `head_out_lovelace`: the lovelace the head state UTxO holds now.
+- `head_out_lovelace`: the lovelace the head state UTxO holds now, less
+  the fee margin (see "Paying the fee from the head").
 - `deadline`: the end of the contestation period in POSIX milliseconds:
   the current time plus `params`' `contestation_period`. Compute it and
   show it as a UTC date and time.
@@ -340,7 +382,8 @@ valid for 600 slots from preparation.
 - `contesters`: the closed datum's contester list with `contester`
   appended.
 - `deadline`: the closed datum's deadline, unchanged.
-- `head_out_lovelace`: the lovelace the head state UTxO holds now.
+- `head_out_lovelace`: the lovelace the head state UTxO holds now, less
+  the fee margin (see "Paying the fee from the head").
 
 ### `fanout`
 
@@ -358,9 +401,11 @@ transaction cannot pay each owner and stop.
   snapshot number and UTxO hash.
 - `deadline_slot`: a slot at or after the closed datum's deadline (see
   Units). An earlier slot makes the validator reject it.
-- `fanout_lovelace`: the lovelace the final snapshot pays out; for the
-  head's whole value, the lovelace the head state UTxO holds. Whatever the
-  head holds beyond it goes to the participant as change.
+- `fanout_lovelace`: the lovelace the final snapshot pays out, less the
+  fee margin (see "Paying the fee from the head"), so the recipient bears
+  the fee; for the head's whole value, the lovelace the head state UTxO
+  holds less the margin. Whatever the head holds beyond it, less the fee,
+  goes to the participant as change.
 - `fanout_recipient`: the owner of the final snapshot's funds, as raw
   address bytes in hex.
 
@@ -400,9 +445,22 @@ transaction cannot pay each owner and stop.
   hold on this network. Please get it from your hydra-node or your
   transaction builder."
 
-If preparation fails because inputs cannot be found or funds are short, say:
-"Your address doesn't hold enough ADA for this step plus the network fee
-and collateral, or its funds aren't visible to the resolver yet."
+If preparation fails because the participant's inputs or collateral
+cannot be found or are short, say: "Your address doesn't hold enough ADA
+for this step's collateral (and, for a commit or a deposit, its amount
+plus the network fee), or its funds aren't visible to the resolver yet."
+
+If a step that pays its fee from the head shows a fee above the margin,
+or is rejected at submission because its value does not balance, say:
+"This transaction doesn't balance. In this model the fee comes out of the
+head's own funds, and the margin left for it was too small; adding ADA to
+your address won't help. A larger margin moves more of the head's funds
+into your change, and a real Hydra validator rejects that anyway; your
+head's hydra-node can build this step instead."
+
+If `init` fails or is rejected at submission, say: "This transaction pays
+out participation tokens it never mints, so the ledger can't accept it.
+This model can't open a head; your hydra-node opens heads itself."
 
 If preparation fails while evaluating a validator or the minting policy,
 say: "A Hydra validator rejected this transaction. This protocol models
@@ -422,10 +480,12 @@ those exact bytes. Tell the user what it shows:
   redeemers, the validators' reference scripts as reference inputs, a
   collateral input from the participant, the new head output with the ST
   and PTs and its new datum (and, for `decrement`, `abort` and `fanout`,
-  the payment to the recipient), the change, and the fee.
+  the payment to the recipient), the change, and the fee. Point out that
+  the fee and the change come out of the head's funds, not the user's.
 - For `init`: the seed among the inputs, the ST minted, the head state
-  output and the µInitial output; for `abort` and `fanout`, the ST and PTs
-  burned.
+  output and the µInitial output. Point out that the µInitial output's
+  PTs are not among the minted tokens, which is why it will be rejected.
+- For `abort` and `fanout`: the ST and PTs burned.
 
 The summary proves what these bytes would do if signed and submitted now.
 It does not prove that the head's validators accept them, that the head's
@@ -452,8 +512,10 @@ then signs and submits it. Until then nothing moves.
   wallet signs and submits it.
 - Do not present these transactions as the ones a hydra-node posts, or say
   a Hydra validator will accept them.
-- Do not prepare `deposit`, `init` or `commit` without first telling the
-  user that funds locked under this model's datums may never come back.
+- Do not prepare `deposit` or `commit` without first telling the user that
+  funds locked under this model's datums may never come back, `init`
+  without telling them it cannot be accepted, or a step that spends the
+  head UTxO without telling them its fee comes out of the head's funds.
 - Do not choose a network silently or prepare for an address on another
   network. If the network is unclear, ask.
 - Do not pick a lifecycle step, a head or an amount for the user.
