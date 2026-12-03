@@ -1,11 +1,12 @@
 [protocol]
 scope = "open-tx3"
 name = "hydra-heads"
-version = "0.0.0"
+version = "0.0.1"
 description = "Cardano L1 transactions that drive a Hydra Head through its lifecycle"
 repository = "https://github.com/open-tx3/acme-protocols"
 main = "main.tx3"
 readme = "README.md"
+skill = "SKILL.md"
 logo = "logo.png"
 
 [ledger]

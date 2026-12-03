@@ -6,6 +6,10 @@ Hydra is built and maintained by Input Output's [cardano-scaling](https://github
 
 This tx3 models the **L1 transactions that drive a head through its lifecycle** — `init`, `commit`, `collectCom`, `abort`, `close`, `contest`, `fanout`, plus the incremental `deposit` / `increment` / `decrement` / `recover` family. The off-chain L2 message protocol and snapshot signing happen inside `hydra-node`; tx3 only describes the *off-chain construction* of the L1 transactions.
 
+Assistants preparing these transactions follow the consumption skill in [`SKILL.md`](./SKILL.md), shipped with the protocol.
+
+The documented operation is `deposit`: [`invoke-args/deposit.json`](./invoke-args/deposit.json) is the argument shape used on preprod. Bind its participant, head ID, deadline and deposited bundle to current chain state when you run it, and resolve it without submitting: the deposit datum this model writes is not the one current Hydra validators read.
+
 ## Overview
 
 A head moves through four phases — Initial, Open, Closed, Final — gated by a state-thread (ST) token minted by `HeadPolicy` and one participation token (PT) per participant. The state UTxO carrying the ST sits at the `µHead` validator; PTs sit at `µInitial` until commit time, at `µCommit` between commit and `collectCom`, and back on the head state UTxO once the head is open. Funds queued for incremental commits sit at `µDeposit`.
