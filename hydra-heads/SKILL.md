@@ -176,14 +176,15 @@ this step receives part of the head's funds as change. If they still ask:
   needs one only in the case its subsection names.
 - The head output amounts the subsections below give already have the
   margin taken off; do not subtract it again.
-- After preparation, check the summary: the fee must be below the margin,
-  and the change output at least the minimum-UTxO lovelace. The change is
-  the margin less the fee (in `increment`, plus any part of the deposit not
-  pulled in; in `fanout`, the head's lovelace less `fanout_lovelace` less
-  the fee). A fee above the margin, a change output below the minimum-UTxO
-  lovelace, or a change output larger than the funds spent means the
-  transaction does not balance: say so (see External dependencies) and do
-  not hand it over.
+- After preparation, check the summary. In `collect_com`, `increment`,
+  `decrement`, `close` and `contest`, the fee must be below the margin, and
+  the change is the margin less the fee (in `increment`, plus any part of
+  the deposit not pulled in). In `fanout` there is no fee-below-margin
+  test, with or without a shortfall margin: the change is the head's
+  lovelace less `fanout_lovelace` less the fee. In every step, the change
+  output must be at least the minimum-UTxO lovelace and no larger than the
+  funds spent. When any of these fails, the transaction does not balance:
+  say so (see External dependencies) and do not hand it over.
 
 ### `init`
 
@@ -465,10 +466,10 @@ If a step that pays its fee from the head fails the check in "Paying the
 fee from the head", or is rejected at submission because its value does
 not balance, say: "This transaction doesn't balance. In this model the
 fee comes out of the head's own funds, and what was left of them for it
-was too small; adding ADA to your address won't help. A larger margin
-moves more of the head's funds into your change, and a real Hydra
-validator rejects that anyway; your head's hydra-node can build this step
-instead."
+was too small; adding ADA to your address won't help. Taking more of the
+head's funds would grow your change (in a fanout, it would pay the
+recipient less than the snapshot), and a real Hydra validator rejects that
+anyway; your head's hydra-node can build this step instead."
 
 If `init` fails or is rejected at submission, say: "This transaction pays
 out participation tokens it never mints, so the ledger can't accept it.
