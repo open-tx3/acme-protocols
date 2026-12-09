@@ -404,7 +404,9 @@ Environment: `payment_key`, `governance_utxoref`,
   number leaves minted tokens in no output.
 
 The reserve output carries the reserve auth token and the deposit; one
-governance token goes to the user's change.
+governance token goes to the user's change. Check the chain holds no
+reserve yet (dependency `chain-state`), since the transaction does not; if
+it does, tell the user and stop.
 
 This model cannot balance, even with `1`: the ICS output carries its own
 minimum-UTxO lovelace, but the model never takes it from the user's
@@ -559,15 +561,26 @@ If preparation fails while evaluating one of the chain's scripts, or the
 transaction is rejected at submission, say: "One of this partner chain's
 scripts rejected the transaction. This protocol models the partner chain
 toolkit's transactions in a simplified form that your chain's scripts may
-not accept; your chain's own tooling can build this step instead." Only if
-the transaction is rejected at submission and you warned the user that
-this step's output would fall below its minimum UTxO or that it does not
-balance, give that as the likely cause instead, since the ledger rejects
-those before any script runs. Those warnings are the ones in
+not accept; your chain's own tooling can build this step instead."
+
+If the transaction is rejected at submission because one of its inputs is
+already spent or cannot be found, no script ran; do not give the message
+above. Say: "One of this transaction's inputs has already been spent,
+either by this same transaction if it was submitted before, or by another
+transaction on the same UTxO. Please check in your wallet or on a chain
+explorer whether this transaction's hash is on chain." If it is, the step
+is done: do not prepare it again. If it is not, read the UTxOs the step
+spends again and prepare it again; for `register_candidate`, the user
+chooses a new registration UTxO and produces the signatures again.
+
+Only if the transaction is rejected at submission and you warned the user
+that this step's output would fall below its minimum UTxO or that it does
+not balance, give that as the likely cause instead, since the ledger
+rejects those before any script runs. Those warnings are the ones in
 `update_d_parameter` and `update_permissioned_candidates` when their
 condition held, in `update_governance` and `create_reserve`, and in
 `release_from_reserve` for its imbalance. Every other failure, including
-one on a step with another named defect, gets the message above.
+one on a step with another named defect, gets the script message above.
 
 ## After preparation
 
