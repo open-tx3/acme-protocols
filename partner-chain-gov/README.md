@@ -2,6 +2,10 @@
 
 A [Cardano Partner Chain](https://iohk.io/en/blog/posts/2024/11/21/partner-chains-are-coming-to-cardano/) is a sovereign sidechain that anchors its governance and validator set to Cardano L1. This tx3 covers the **L1-side** transactions that drive a partner chain's governance lifecycle: bootstrapping the on-chain governance authority, managing the validator candidate set, configuring D-parameters, and operating the token reserve that funds rewards.
 
+Assistants preparing these transactions follow the consumption skill in [`SKILL.md`](./SKILL.md), shipped with the protocol.
+
+The documented operation is `register_candidate`: [`invoke-args/register_candidate.json`](./invoke-args/register_candidate.json) is the argument shape used on preprod, against the committee candidate validator a partner chain publishes there. Its keys and signatures are random bytes of the right shape, not a valid registration. Bind the candidate address, its key hash and the registration UTxO to current chain state when you run it, and resolve it without submitting.
+
 ## Overview
 
 State lives in UTxOs at a family of validators, each authenticated by a dedicated minting policy. A single multi-sig governance policy gates every privileged operation:
