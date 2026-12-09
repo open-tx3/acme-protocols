@@ -15,7 +15,7 @@ dependencies:
     required_for: [init_governance, insert_key_value, update_key_value, remove_key_value, insert_d_parameter, update_d_parameter, update_governance, register_candidate, deregister_candidate, insert_permissioned_candidates, update_permissioned_candidates, create_reserve, deposit_to_reserve, release_from_reserve, update_reserve_settings, handover_reserve]
   - id: chain-state
     description: The partner chain's live UTxOs on layer 1 and their decoded datums, read from a chain explorer, namely its governance UTxO, governed map entries, D-parameter, permissioned candidates list, candidate registrations, reserve and illiquid circulation supply UTxOs, and the current slot.
-    required_for: [update_key_value, remove_key_value, update_d_parameter, update_governance, deregister_candidate, update_permissioned_candidates, deposit_to_reserve, release_from_reserve, update_reserve_settings, handover_reserve]
+    required_for: [insert_key_value, update_key_value, remove_key_value, insert_d_parameter, update_d_parameter, update_governance, register_candidate, deregister_candidate, insert_permissioned_candidates, update_permissioned_candidates, deposit_to_reserve, release_from_reserve, update_reserve_settings, handover_reserve]
   - id: registration-keys
     description: The stake pool operator's registration material for this partner chain, produced by the chain's key and signature tooling for the chosen registration UTxO, namely the stake pool's public key and signature, the partner chain public key and signature, and the Aura and Grandpa keys.
     required_for: [register_candidate]
@@ -214,6 +214,12 @@ Environment: `payment_key`, `governance_utxoref`,
 - `key`: that entry's key, exactly as its datum holds it.
 - `new_value`: the new value, hex. Ask the user.
 
+Every update adds one more output's minimum-UTxO lovelace from the user's
+address to the entry, since this model returns the entry's whole value
+plus that amount and never pays the old lovelace back. After several
+updates the entry holds that much lovelace again for each one, and only
+governance can spend it. Tell the user this before preparing.
+
 ### `remove_key_value`
 
 Parties: `payment_address`, `governed_map_validator_address`.
@@ -269,7 +275,9 @@ Environment: `payment_key`, `governance_utxoref`, `multi_sig_policy_hash`,
 
 This model does not burn the old version oracle token: the new governance
 UTxO carries the old UTxO's whole value, old token included, plus the newly
-minted one. Tell the user this, and that whoever controls the new
+minted one. It adds no lovelace, while a second token needs a larger
+minimum UTxO, so the new output may fall below it and be rejected at
+submission. Tell the user this, and that whoever controls the new
 governance policy controls the whole chain from then on; prepare it only if
 they still ask.
 
@@ -352,6 +360,14 @@ Environment: `payment_key`, `governance_utxoref`,
   It replaces the current one; show the user which candidates it adds and
   removes.
 
+This model keeps the old UTxO's value in the new output and adds no
+lovelace, while the old output held only the minimum UTxO for the old
+list. Compare the new list's length with the current datum's (dependency
+`chain-state`). If the new list is longer, its larger datum needs more
+lovelace than the output carries, and the transaction is rejected at
+submission. Tell the user this and stop; prepare it only if they still
+ask.
+
 ### `create_reserve`
 
 Parties: `payment_address`, `reserve_validator_address`,
@@ -373,11 +389,16 @@ Environment: `payment_key`, `governance_utxoref`,
   (dependency `vesting-function`).
 - `ics_initial_utxos_amount`: pass `1`. The transaction mints this many ICS
   authority tokens but creates one ICS output holding one, so any other
-  number leaves minted tokens in no output and the transaction does not
-  balance.
+  number leaves minted tokens in no output.
 
 The reserve output carries the reserve auth token and the deposit; one
 governance token goes to the user's change.
+
+This model cannot balance, even with `1`: the ICS output carries its own
+minimum-UTxO lovelace, but the model never takes it from the user's
+change. Preparation may still succeed, and the transaction is rejected at
+submission. Tell the user this and stop; prepare it only if they still
+ask, as an example that will not be accepted.
 
 ### `deposit_to_reserve`
 
@@ -557,7 +578,8 @@ then signs and submits it. Until then nothing moves.
   it.
 - Do not present these transactions as the ones the partner chain toolkit
   builds, or say the chain's scripts will accept them.
-- Do not prepare `remove_key_value`, `update_governance`,
+- Do not prepare `update_key_value`, `remove_key_value`,
+  `update_governance`, `update_permissioned_candidates`, `create_reserve`,
   `deposit_to_reserve`, `release_from_reserve` or `update_reserve_settings`
   without first telling the user the defect its subsection names.
 - Do not mix values from two partner chains.
