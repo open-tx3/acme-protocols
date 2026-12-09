@@ -15,7 +15,7 @@ dependencies:
     required_for: [init_governance, insert_key_value, update_key_value, remove_key_value, insert_d_parameter, update_d_parameter, update_governance, register_candidate, deregister_candidate, insert_permissioned_candidates, update_permissioned_candidates, create_reserve, deposit_to_reserve, release_from_reserve, update_reserve_settings, handover_reserve]
   - id: chain-state
     description: The partner chain's live UTxOs on layer 1 and their decoded datums, read from a chain explorer, namely its governance UTxO, governed map entries, D-parameter, permissioned candidates list, candidate registrations, reserve and illiquid circulation supply UTxOs, and the current slot.
-    required_for: [insert_key_value, update_key_value, remove_key_value, insert_d_parameter, update_d_parameter, update_governance, register_candidate, deregister_candidate, insert_permissioned_candidates, update_permissioned_candidates, deposit_to_reserve, release_from_reserve, update_reserve_settings, handover_reserve]
+    required_for: [insert_key_value, update_key_value, remove_key_value, insert_d_parameter, update_d_parameter, update_governance, register_candidate, deregister_candidate, insert_permissioned_candidates, update_permissioned_candidates, create_reserve, deposit_to_reserve, release_from_reserve, update_reserve_settings, handover_reserve]
   - id: registration-keys
     description: The stake pool operator's registration material for this partner chain, produced by the chain's key and signature tooling for the chosen registration UTxO, namely the stake pool's public key and signature, the partner chain public key and signature, and the Aura and Grandpa keys.
     required_for: [register_candidate]
@@ -116,7 +116,8 @@ configuration.
 - **Lovelace.** Every ADA amount is in lovelace, a whole number:
   1 ADA = 1,000,000 lovelace. No parameter of this protocol is an ADA
   amount: the resolver computes the minimum-UTxO lovelace of each output
-  and the network fee, and the summary shows both.
+  and the network fee, and the summary shows both, except where a step's
+  subsection says the model adds none.
 - **Reward token base units.** `reward_tokens_amount`, `deposit_amount`,
   `release_amount` and `cumulative_total_transfer` count the chain's reward
   token (environment values `reward_token_policy_id` and
@@ -174,7 +175,8 @@ A consumer may ask for every environment value even where the transaction
 does not read it; take each from the same chain configuration and never
 fill one with a placeholder. Each subsection names the values the
 transaction reads. The resolver selects the user's UTxOs and collateral and
-computes the fee and the minimum-UTxO lovelace.
+computes the fee and the minimum-UTxO lovelace, except where a subsection
+says the model adds none.
 
 ### `init_governance`
 
@@ -265,6 +267,15 @@ Environment: `payment_key`, `governance_utxoref`,
 
 The user's address must hold one governance token of policy
 `multi_sig_policy_hash`; the transaction spends it and returns it as change.
+
+This model keeps the old UTxO's value in the new output and adds no
+lovelace, while `insert_d_parameter` funded it with only the minimum UTxO
+for its first datum. Each count takes one byte in the datum up to 23, two
+up to 255 and three up to 65,535. Compare each new count with the current
+one in the datum (dependency `chain-state`). If a new count takes more
+bytes than the current one, the larger datum needs more lovelace than the
+output carries, and the transaction is rejected at submission. Tell the
+user this and stop; prepare it only if they still ask.
 
 ### `update_governance`
 
@@ -505,10 +516,20 @@ deposits or releases.
   don't have this chain's. Please share its layer-1 configuration on this
   network from the chain's operators: validator addresses, script hashes,
   scripts, asset names and reference UTxOs."
-- `chain-state`: the chain's live UTxOs. When you cannot read them, say: "I
-  need the current on-chain state of this partner chain to prepare this
-  step. Please share the UTxO this step spends (transaction hash and index)
-  so I can read it."
+- `chain-state`: the chain's live UTxOs. When you cannot read them for a
+  step that spends a state UTxO, say: "I can't read this partner chain's
+  current on-chain state. Please share the UTxO this step spends
+  (transaction hash and index) and its datum, from a chain explorer or
+  your chain's operators."
+  For `insert_key_value`, `insert_d_parameter` and
+  `insert_permissioned_candidates`, say instead: "I can't read this partner
+  chain's current on-chain state, so I can't check what it already holds.
+  Does the chain already have <the entry with this key | a D-parameter | a
+  permissioned candidates list>?" Prepare the insert only after the user
+  confirms none exists; otherwise stop, and for the D-parameter or the list
+  offer the update step. For `register_candidate`, ask which registrations
+  the user already holds, and pass the ones they name or an empty list if
+  they hold none.
 - `registration-keys`: the registration keys and signatures. When any is
   missing, say: "Registering needs your stake pool's public key and
   signature, your partner chain public key and signature, and your Aura and
@@ -534,7 +555,10 @@ If preparation fails while evaluating one of the chain's scripts, or the
 transaction is rejected at submission, say: "One of this partner chain's
 scripts rejected the transaction. This protocol models the partner chain
 toolkit's transactions in a simplified form that your chain's scripts may
-not accept; your chain's own tooling can build this step instead."
+not accept; your chain's own tooling can build this step instead." If the
+step's subsection names a defect, give that defect as the likely cause
+instead: a below-minimum output or an unbalanced transaction is rejected
+before any script runs.
 
 ## After preparation
 
@@ -579,7 +603,8 @@ then signs and submits it. Until then nothing moves.
 - Do not present these transactions as the ones the partner chain toolkit
   builds, or say the chain's scripts will accept them.
 - Do not prepare `update_key_value`, `remove_key_value`,
-  `update_governance`, `update_permissioned_candidates`, `create_reserve`,
+  `update_d_parameter`, `update_governance`,
+  `update_permissioned_candidates`, `create_reserve`,
   `deposit_to_reserve`, `release_from_reserve` or `update_reserve_settings`
   without first telling the user the defect its subsection names.
 - Do not mix values from two partner chains.
