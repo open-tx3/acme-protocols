@@ -323,10 +323,11 @@ Environment: `candidate_key`.
   cannot deregister it.
 - `candidate_keys`: this model does not write it into the transaction.
   Pass the Aura and Grandpa keys, in that order.
-- `existing_registration_utxos`: this model does not spend them. Pass the
-  user's current registrations (dependency `chain-state`), or an empty list
-  if there are none. Tell the user that earlier registrations stay in place
-  and that `deregister_candidate` withdraws them.
+- `existing_registration_utxos`: this model neither spends nor reads them.
+  Pass the user's current registrations (dependency `chain-state`) as far
+  as they can be found, or an empty list. Tell the user that earlier
+  registrations stay in place and that `deregister_candidate` withdraws
+  them.
 
 The output carries the registration datum: `own_pkh`, the keys and
 signatures, the registration UTxO and version `0`.
@@ -518,18 +519,21 @@ deposits or releases.
   scripts, asset names and reference UTxOs."
 - `chain-state`: the chain's live UTxOs. When you cannot read them for a
   step that spends a state UTxO, say: "I can't read this partner chain's
-  current on-chain state. Please share the UTxO this step spends
-  (transaction hash and index) and its datum, from a chain explorer or
-  your chain's operators."
-  For `insert_key_value`, `insert_d_parameter` and
-  `insert_permissioned_candidates`, say instead: "I can't read this partner
-  chain's current on-chain state, so I can't check what it already holds.
-  Does the chain already have <the entry with this key | a D-parameter | a
-  permissioned candidates list>?" Prepare the insert only after the user
-  confirms none exists; otherwise stop, and for the D-parameter or the list
-  offer the update step. For `register_candidate`, ask which registrations
-  the user already holds, and pass the ones they name or an empty list if
-  they hold none.
+  current on-chain state. Please share each UTxO this step spends
+  (transaction hash and index) with its value and datum, from a chain
+  explorer or your chain's operators." For `release_from_reserve`, ask for
+  the current slot as well.
+  For `insert_key_value`, `insert_d_parameter`,
+  `insert_permissioned_candidates` and `create_reserve`, say instead: "I
+  can't read this partner chain's current on-chain state, so I can't check
+  what it already holds. Does the chain already have <the entry with this
+  key | a D-parameter | a permissioned candidates list | a reserve>?"
+  Prepare the step only after the user confirms none exists; otherwise
+  stop, and for the D-parameter or the list offer the update step. For
+  `register_candidate`, the model does not use
+  `existing_registration_utxos`: pass the references the user can give, or
+  an empty list, and tell them this step does not replace an existing
+  registration.
 - `registration-keys`: the registration keys and signatures. When any is
   missing, say: "Registering needs your stake pool's public key and
   signature, your partner chain public key and signature, and your Aura and
@@ -555,10 +559,15 @@ If preparation fails while evaluating one of the chain's scripts, or the
 transaction is rejected at submission, say: "One of this partner chain's
 scripts rejected the transaction. This protocol models the partner chain
 toolkit's transactions in a simplified form that your chain's scripts may
-not accept; your chain's own tooling can build this step instead." If the
-step's subsection names a defect, give that defect as the likely cause
-instead: a below-minimum output or an unbalanced transaction is rejected
-before any script runs.
+not accept; your chain's own tooling can build this step instead." Only if
+the transaction is rejected at submission and you warned the user that
+this step's output would fall below its minimum UTxO or that it does not
+balance, give that as the likely cause instead, since the ledger rejects
+those before any script runs. Those warnings are the ones in
+`update_d_parameter` and `update_permissioned_candidates` when their
+condition held, in `update_governance` and `create_reserve`, and in
+`release_from_reserve` for its imbalance. Every other failure, including
+one on a step with another named defect, gets the message above.
 
 ## After preparation
 
